@@ -1,0 +1,8 @@
+**
+!ocr/
+!ocr/*.py
+!ocr/requirements.txt
+!production/
+!production/worker/
+!production/worker/server.py
+!production/worker/Dockerfile

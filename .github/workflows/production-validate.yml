@@ -40,5 +40,8 @@ jobs:
             psql -h localhost -U postgres -d angkasa_test -v ON_ERROR_STOP=1 -f production/db/003_ocr_intake.sql
           done
           psql -h localhost -U postgres -d angkasa_test -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM angkasa.lookup_value;"
-      - name: Compile production image
-        run: docker build -f production/Dockerfile -t angkasa-production-test .
+      - name: Compile development images
+        run: |
+          docker build -f production/Dockerfile -t angkasa-production-test .
+          docker build -f production/worker/Dockerfile -t angkasa-worker-test .
+          docker build -f production/deploy/migrate.Dockerfile -t angkasa-migration-test .

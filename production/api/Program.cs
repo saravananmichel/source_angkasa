@@ -30,11 +30,20 @@ app.Use(async (ctx, next) =>
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.MapGet("/health", () => Results.Text("OK"));
+app.MapGet("/ready", async (NpgsqlDataSource db,CancellationToken ct) =>{
+    try{
+        await using var cmd=db.CreateCommand("SELECT count(*) FROM angkasa.lookup_type");
+        await cmd.ExecuteScalarAsync(ct);
+        return Results.Text("READY");
+    }catch{return Results.StatusCode(503);}
+});
 app.MapGet("/api/config", () => Results.Json(new { firebaseProject, firebaseWebApiKey }));
 var api = app.MapGroup("/api");
 api.AddEndpointFilter(async (ctx,next) =>
 {
-    var header = ctx.HttpContext.Request.Headers.Authorization.ToString();
+    // Cloud Run IAM/proxy uses Authorization. Application identity uses its own header.
+    var header = ctx.HttpContext.Request.Headers["X-Angkasa-Session"].ToString();
+    if(string.IsNullOrEmpty(header))header=ctx.HttpContext.Request.Headers.Authorization.ToString();
     if (!header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return Results.Unauthorized();
     FirebaseToken token;
     try { token = await ctx.HttpContext.RequestServices.GetRequiredService<FirebaseAuth>().VerifyIdTokenAsync(header[7..], true); }

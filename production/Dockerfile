@@ -6,10 +6,6 @@ COPY production/api/ production/api/
 RUN dotnet publish production/api/Angkasa.Api.csproj -c Release -o /out --no-restore
 FROM mcr.microsoft.com/dotnet/aspnet:8.0
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv tesseract-ocr tesseract-ocr-eng tesseract-ocr-msa libglib2.0-0 libgl1 && rm -rf /var/lib/apt/lists/*
-COPY ocr/requirements.txt /tmp/ocr-requirements.txt
-RUN python3 -m venv /opt/angkasa-ocr && /opt/angkasa-ocr/bin/pip install --no-cache-dir -r /tmp/ocr-requirements.txt
-COPY ocr/ /app/ocr/
 COPY --from=build /out/ .
 COPY web/ wwwroot/
 COPY production/ui/production.js wwwroot/

@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+PROJECT=angkasa-518407
+REGION=asia-southeast1
+INSTANCE="$PROJECT:$REGION:angkasa-db-dev"
+PREFIX=angkasa-dev
+API=angkasa-membership-dev
+OCR=angkasa-ocr-dev
+MIGRATE=angkasa-migrate-dev
+REGISTRY="$REGION-docker.pkg.dev/$PROJECT/angkasa"
+G=(gcloud --project="$PROJECT" --quiet)
+: "${FIREBASE_WEB_API_KEY:?Set FIREBASE_WEB_API_KEY from your ANGKASA Firebase web app config}"
+[[ "$(git branch --show-current)" == feature/production-membership-core ]] || { echo "Check out the production development branch."; exit 1; }
+[[ -z "$(git status --porcelain)" ]] || { echo "Use a clean checkout."; exit 1; }
+TAG=$(git rev-parse --short=12 HEAD)
+# Upload only the clean committed checkout, with build identity isolated from runtime secrets.
+"${G[@]}" builds submit --region=global --config=production/cloudbuild.dev.yaml --substitutions="_TAG=$TAG,_REGION=$REGION" --service-account="projects/$PROJECT/serviceAccounts/angkasa-build@$PROJECT.iam.gserviceaccount.com" --gcs-source-staging-dir="gs://$PROJECT-dev-build-source/source" .
+# Execute migration with admin secrets scoped to this job; no admin password enters API container.
+"${G[@]}" run jobs deploy "$MIGRATE" --region="$REGION" --image="$REGISTRY/$MIGRATE:$TAG" --service-account="angkasa-dev-migrate@$PROJECT.iam.gserviceaccount.com" --set-cloudsql-instances="$INSTANCE" --set-env-vars="PGHOST=/cloudsql/$INSTANCE,PGDATABASE=angkasa_dev" --set-secrets="PGPASSWORD=$PREFIX-db-admin-pw:latest,APP_PASSWORD=$PREFIX-db-app-pw:latest" --tasks=1 --max-retries=0 --task-timeout=300s
+"${G[@]}" run jobs execute "$MIGRATE" --region="$REGION" --wait
+"${G[@]}" run deploy "$OCR" --region="$REGION" --image="$REGISTRY/$OCR:$TAG" --service-account="angkasa-dev-ocr@$PROJECT.iam.gserviceaccount.com" --no-allow-unauthenticated --port=8080 --cpu=2 --memory=1Gi --concurrency=1 --min-instances=0 --max-instances=1 --timeout=310s
+"${G[@]}" run services add-iam-policy-binding "$OCR" --region="$REGION" --member="serviceAccount:angkasa-dev-api@$PROJECT.iam.gserviceaccount.com" --role=roles/run.invoker >/dev/null
+OCR_URL=$("${G[@]}" run services describe "$OCR" --region="$REGION" --format='value(status.url)')
+"${G[@]}" run deploy "$API" --region="$REGION" --image="$REGISTRY/$API:$TAG" --service-account="angkasa-dev-api@$PROJECT.iam.gserviceaccount.com" --no-allow-unauthenticated --port=8080 --cpu=1 --memory=512Mi --concurrency=4 --min-instances=0 --max-instances=2 --timeout=360s --execution-environment=gen2 --add-cloudsql-instances="$INSTANCE" --set-secrets="ConnectionStrings__Membership=$PREFIX-db-connection:latest" --set-env-vars="Firebase__ProjectId=$PROJECT,Firebase__WebApiKey=$FIREBASE_WEB_API_KEY,Ocr__Enabled=true,Ocr__WorkerUrl=$OCR_URL"
+API_URL=$("${G[@]}" run services describe "$API" --region="$REGION" --format='value(status.url)')
+echo "Private DEV service: $API_URL"
+# Use current account for authenticated proxy; no public access grant.
+echo "Grant only the approved tester roles/run.invoker on $API if needed."
+echo "Run: gcloud run services proxy $API --project=$PROJECT --region=$REGION --port=8080"

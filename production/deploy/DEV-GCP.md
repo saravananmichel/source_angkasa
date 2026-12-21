@@ -1,0 +1,68 @@
+# ANGKASA controlled DEV environment
+
+Project `angkasa-518407`, Singapore `asia-southeast1`. The original `angkasa-web` demo and its deployment triggers are untouched. No real applicant data until release gates are completed.
+
+## Step 1 — provision
+Clone the feature branch in a clean Cloud Shell directory:
+```bash
+git clone --branch feature/production-membership-core https://github.com/saravananmichel/source_angkasa.git angkasa-dev
+cd angkasa-dev
+ANGKASA_DEV_APPROVED=yes bash production/deploy/provision-dev.sh
+```
+Dedicated PostgreSQL 16 Enterprise shared-core db-f1-micro, 10 GB, zonal, backups and deletion protection. Cloud SQL runs and incurs cost even while Cloud Run scales to zero. Cloud SQL Auth Proxy sockets carry database traffic; no authorized networks are configured by this script. The three runtime accounts have narrow responsibilities. The OCR worker has no DB, storage or secrets grant. The migration account has an admin password; the API only receives its own limited connection secret.
+
+If a resource already exists, the script will not silently replace its credentials. Check role permissions, DB edition, network settings and secrets in the console. Never paste secret contents into chat.
+
+## Step 2 — Firebase (manual console steps)
+1. Open https://console.firebase.google.com/ and add Firebase to the existing GCP project **angkasa-518407** (do not create another GCP project).
+2. Authentication → Get started → Sign-in method → enable Email/Password.
+3. Project settings → Your apps → Add Web app, name ANGKASA DEV. Firebase Hosting is not needed. Copy only the web API key, not any service account credentials.
+4. In Cloud Shell, set it for this session:
+```bash
+read -rsp 'Firebase Web API key: ' FIREBASE_WEB_API_KEY; echo
+export FIREBASE_WEB_API_KEY
+```
+5. Create distinct test identities and assign roles. Do not grant application admin to public users:
+```bash
+python3 -m venv ~/angkasa-admin-venv
+source ~/angkasa-admin-venv/bin/activate
+pip install firebase-admin
+gcloud auth application-default login
+python production/deploy/onboard-dev.py --email YOUR_OFFICER_EMAIL --role officer
+python production/deploy/onboard-dev.py --email YOUR_APPROVER_EMAIL --role approver
+deactivate
+```
+Use actual addresses that you control. The helper prompts before account creation/role changes and does not reset existing passwords. Sign in again after changes.
+
+## Step 3 — build and deploy
+```bash
+bash production/deploy/deploy-dev.sh
+```
+Builds three commit-tagged images, runs the private DB migration job, deploys the private OCR worker and then deploys the private Membership service. Only the API service identity receives OCR invoker access. The runtime API never receives the migration credential. No existing demo trigger changes.
+
+## Step 4 — smoke and use
+```bash
+PROJECT=angkasa-518407
+REGION=asia-southeast1
+SERVICE=angkasa-membership-dev
+URL=$(gcloud run services describe "$SERVICE" --project="$PROJECT" --region="$REGION" --format='value(status.url)')
+curl -fsS -H "Authorization: Bearer $(gcloud auth print-identity-token)" "$URL/health"; echo
+curl -fsS -H "Authorization: Bearer $(gcloud auth print-identity-token)" "$URL/ready"; echo
+# Expected 401 (IAM succeeds, application authentication fails)
+curl -s -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer $(gcloud auth print-identity-token)" "$URL/api/me"
+```
+If your active Google account does not have invoker access, grant that specific user `roles/run.invoker` on the membership service only (not allUsers, not allAuthenticatedUsers):
+```bash
+gcloud run services add-iam-policy-binding angkasa-membership-dev --project=angkasa-518407 --region=asia-southeast1 --member="user:YOUR_GOOGLE_ACCOUNT" --role=roles/run.invoker
+```
+Start the authenticated proxy:
+```bash
+gcloud run services proxy angkasa-membership-dev --project=angkasa-518407 --region=asia-southeast1 --port=8080
+```
+Cloud Shell **Web Preview → Preview on port 8080**, then sign in with the Firebase test officer. The application uses its own `X-Angkasa-Session` header, leaving Cloud Run IAM's Authorization header separate. Create a synthetic draft, sign out and back in, verify persistence, upload the synthetic sample in OCR, review and save. Test wrong role and duplicate SKM rejection. Supporting-document submission is intentionally blocked until trusted upload, scanning and verification are ready; do not fabricate evidence.
+
+## Release checklist
+- Verify Cloud Run IAM denies unauthenticated requests and worker is callable only by the API (plus authorised operators).
+- Review database privileges, IAM, audit, cost budget/alerts, restore, retention and runtime logs. Configure malware scanning and trusted secure document storage before any real applicant data.
+- OCR worker isolates DB credentials, but fixed-coordinate OCR must be validated for real scan quality and the worker still needs hardening.
+- Cloud Run service and worker scale to zero; SQL is billed independently. Stop the DEV instance when no testing is needed (service will not work until restarted); check billing and Storage lifecycle settings.

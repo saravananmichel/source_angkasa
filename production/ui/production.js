@@ -12,7 +12,7 @@
   const fail=e=>toast(e?.message||'Request failed');
   async function request(path,options={}){
     if(!token)throw Error('Sign in first.');
-    const response=await fetch('/api'+path,{...options,cache:'no-store',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,...options.headers}});
+    const response=await fetch('/api'+path,{...options,cache:'no-store',headers:{'Content-Type':'application/json','X-Angkasa-Session':'Bearer '+token,...options.headers}});
     if(response.status===401){logout('Your session has expired. Sign in again.');throw Error('Session expired.')}
     if(!response.ok){
       const body=await response.json().catch(()=>({}));
