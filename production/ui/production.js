@@ -71,6 +71,7 @@
     };
   }
   function logout(msg='Signed out.'){
+    globalThis.AngkasaDashboard?.reset();
     token=null;actor=null;localRecords();normalRender();closeModal();makeLogin(msg);
   }
   document.body.appendChild(host);
@@ -133,7 +134,7 @@
     }
     if(actor&&document.querySelector('.user b'))document.querySelector('.user b').textContent='ANGKASA '+tr(actor.role);
     const navOCR=document.querySelector('[data-page=ocr]');if(navOCR)navOCR.disabled=!['officer','admin'].includes(actor?.role);
-    if(page==='dashboard'){const n=main.querySelector('.notice');if(n)n.textContent=tr('Authenticated applications are persisted in PostgreSQL. OCR intake uses the actual Python extractor when enabled.')}
+    if(page==='dashboard'&&!globalThis.AngkasaDashboard){const n=main.querySelector('.notice');if(n)n.textContent=tr('Authenticated applications are persisted in PostgreSQL. OCR intake uses the actual Python extractor when enabled.')}
   };
   save=async workflow=>{
     if(locked)return;

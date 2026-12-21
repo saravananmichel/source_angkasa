@@ -29,7 +29,7 @@ jobs:
           node-version: '22'
       - run: python3 -m unittest discover -s production -p test_ocr_mapping.py
       - run: dotnet build production/api/Angkasa.Api.csproj -c Release
-      - run: node --check production/ui/production.js && node tests/demo-smoke.cjs && node tests/i18n-smoke.cjs
+      - run: node --check production/ui/production.js && node tests/demo-smoke.cjs && node tests/i18n-smoke.cjs && node tests/dashboard-smoke.cjs
       - name: Apply migrations twice
         env:
           PGPASSWORD: local_test_password
