@@ -140,14 +140,18 @@ def run(count):
     job=f"angkasa-seed-dev-{uuid.uuid4().hex[:8]}"
     # Existing migration image provides psql/gzip. Override entrypoint only on this temporary job.
     command='set -euo pipefail; printf %s'+data_args+' | base64 -d | gzip -d | psql -X -v ON_ERROR_STOP=1 -v demo_owner="$DEMO_OWNER"'
-    subprocess.run(g+["run","jobs","deploy",job,f"--region={REGION}",f"--image={image}",
+    # Gen2 jobs require at least 512 MiB with always-allocated CPU.
+    def checked(stage, args):
+        if subprocess.run(g+args).returncode:
+            raise SystemExit(f"DEV seed job {job}: {stage} failed. See the gcloud error above; inspect the job if it exists.")
+    checked("deploy", ["run","jobs","deploy",job,f"--region={REGION}",f"--image={image}",
         f"--service-account=angkasa-dev-migrate@{PROJECT}.iam.gserviceaccount.com",
         f"--set-cloudsql-instances={PROJECT}:{REGION}:angkasa-db-dev",
         f"--set-env-vars=PGHOST=/cloudsql/{PROJECT}:{REGION}:angkasa-db-dev,PGDATABASE=angkasa_dev,PGUSER=postgres,PGCONNECT_TIMEOUT=20,DEMO_OWNER={demo.uid},{data_env}",
         "--set-secrets=PGPASSWORD=angkasa-dev-db-admin-pw:latest","--command=/bin/bash",
-        "--args=^~^-c~"+command,"--tasks=1","--max-retries=0","--task-timeout=180s","--cpu=1","--memory=256Mi"],check=True)
-    subprocess.run(g+["run","jobs","execute",job,f"--region={REGION}","--wait"],check=True)
-    subprocess.run(g+["run","jobs","delete",job,f"--region={REGION}"],check=True)
+        "--args=^~^-c~"+command,"--tasks=1","--max-retries=0","--task-timeout=180s","--cpu=1","--memory=512Mi"])
+    checked("execute", ["run","jobs","execute",job,f"--region={REGION}","--wait"])
+    checked("cleanup", ["run","jobs","delete",job,f"--region={REGION}"])
     print(f"DEV seed complete. Sign in as {EMAIL} and refresh the dashboard.")
 
 def main():
