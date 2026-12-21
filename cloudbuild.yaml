@@ -1,0 +1,54 @@
+# GCP deployment pipeline: validate, build, test, push and deploy a specific build.
+# Runtime identity and the Artifact Registry repository must already exist.
+substitutions:
+  _REGION: asia-southeast1
+  _AR_REPO: angkasa
+  _SERVICE: angkasa-web
+  _RUNTIME_SA: angkasa-web-run
+steps:
+  - id: web-smoke-tests
+    name: node:22-alpine
+    entrypoint: sh
+    args: ['-c', 'node --check web/app.js && node tests/demo-smoke.cjs']
+  - id: python-syntax
+    name: python:3.12-slim
+    entrypoint: python
+    args: ['-m', 'py_compile', 'ocr/document_ai_v6.py']
+  - id: build-demo-container
+    name: gcr.io/cloud-builders/docker
+    args:
+      - build
+      - '-t'
+      - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE}:$BUILD_ID'
+      - '.'
+  - id: smoke-test-container
+    name: gcr.io/cloud-builders/docker
+    entrypoint: sh
+    args:
+      - deploy/check-container.sh
+      - '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE}:$BUILD_ID'
+  - id: push-image
+    name: gcr.io/cloud-builders/docker
+    args: ['push', '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE}:$BUILD_ID']
+  - id: deploy-cloud-run
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - '${_SERVICE}'
+      - '--project=$PROJECT_ID'
+      - '--image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_AR_REPO}/${_SERVICE}:$BUILD_ID'
+      - '--region=${_REGION}'
+      - '--platform=managed'
+      - '--service-account=${_RUNTIME_SA}@$PROJECT_ID.iam.gserviceaccount.com'
+      - '--port=8080'
+      - '--cpu=1'
+      - '--memory=256Mi'
+      - '--min-instances=0'
+      - '--max-instances=2'
+      - '--no-allow-unauthenticated'
+      - '--quiet'
+options:
+  logging: CLOUD_LOGGING_ONLY
+timeout: 1200s

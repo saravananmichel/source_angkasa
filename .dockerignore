@@ -1,0 +1,6 @@
+**
+!web/
+!web/**
+!deploy/
+!deploy/nginx.conf
+!Dockerfile

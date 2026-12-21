@@ -1,0 +1,19 @@
+steps:
+  - id: web-smoke-tests
+    name: node:22-alpine
+    entrypoint: sh
+    args: ['-c', 'node --check web/app.js && node tests/demo-smoke.cjs']
+  - id: python-syntax
+    name: python:3.12-slim
+    entrypoint: python
+    args: ['-m', 'py_compile', 'ocr/document_ai_v6.py']
+  - id: build-demo-container
+    name: gcr.io/cloud-builders/docker
+    args: ['build', '-t', 'angkasa-validation:$BUILD_ID', '.']
+  - id: smoke-test-container
+    name: gcr.io/cloud-builders/docker
+    entrypoint: sh
+    args: ['deploy/check-container.sh', 'angkasa-validation:$BUILD_ID']
+options:
+  logging: CLOUD_LOGGING_ONLY
+timeout: 900s

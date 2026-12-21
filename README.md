@@ -40,3 +40,7 @@ python -m py_compile ocr/document_ai_v6.py
 ```
 
 The logo and one synthetic preview page are included for demonstration. The original three-page PDF, personal records and deployment credentials are excluded.
+
+## GCP hosting
+
+The `Angkasa_pipeline` branch includes `Dockerfile`, `cloudbuild.validation.yaml` and `cloudbuild.yaml` for Cloud Run. See [GCP deployment guide](deploy/GCP.md) for provisioning, trigger configuration, security and sanity checks. Deployment uses a dedicated runtime service identity and authenticated access by default.
