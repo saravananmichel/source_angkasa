@@ -1,0 +1,9 @@
+**
+!web/
+!web/**
+!production/
+!production/api/
+!production/api/**
+!production/ui/
+!production/ui/**
+!production/Dockerfile

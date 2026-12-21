@@ -1,0 +1,42 @@
+name: ANGKASA production core validation
+on:
+  push:
+    branches: ['feature/production-membership-core']
+  pull_request:
+    paths: ['production/**', '.github/workflows/production-validate.yml']
+jobs:
+  build-and-migrate:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: local_test_password
+          POSTGRES_DB: angkasa_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: dotnet build production/api/Angkasa.Api.csproj -c Release
+      - run: node --check production/ui/production.js && node tests/demo-smoke.cjs
+      - name: Apply migrations twice
+        env:
+          PGPASSWORD: local_test_password
+        run: |
+          for round in 1 2; do
+            psql -h localhost -U postgres -d angkasa_test -v ON_ERROR_STOP=1 -f production/db/001_membership.sql
+            psql -h localhost -U postgres -d angkasa_test -v ON_ERROR_STOP=1 -f production/db/002_lookup_seed.sql
+          done
+          psql -h localhost -U postgres -d angkasa_test -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM angkasa.lookup_value;"
+      - name: Compile production image
+        run: docker build -f production/Dockerfile -t angkasa-production-test .
