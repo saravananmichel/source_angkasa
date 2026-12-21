@@ -40,6 +40,23 @@ jobs:
             psql -h localhost -U postgres -d angkasa_test -v ON_ERROR_STOP=1 -f production/db/003_ocr_intake.sql
           done
           psql -h localhost -U postgres -d angkasa_test -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM angkasa.lookup_value;"
+      - name: Validate synthetic demo seed twice in isolated PostgreSQL
+        env:
+          PGPASSWORD: local_test_password
+        run: |
+          python3 -m unittest discover -s production -p test_demo_seed.py
+          psql -h localhost -U postgres -d postgres -v ON_ERROR_STOP=1 -c 'CREATE DATABASE angkasa_dev;'
+          for migration in production/db/00[1-3]_*.sql; do
+            psql -h localhost -U postgres -d angkasa_dev -v ON_ERROR_STOP=1 -f "$migration"
+          done
+          python3 -c 'import runpy; seed=runpy.run_path("production/deploy/seed-demo.py"); print(seed["sql_for"](seed["generate"](150)))' > /tmp/angkasa-fixtures.sql
+          for round in 1 2; do
+            psql -h localhost -U postgres -d angkasa_dev -v ON_ERROR_STOP=1 -v demo_owner=ci-demo-user -f /tmp/angkasa-fixtures.sql
+          done
+          test "$(psql -h localhost -U postgres -d angkasa_dev -Atc 'SELECT count(*) FROM angkasa.application')" = 150
+          test "$(psql -h localhost -U postgres -d angkasa_dev -Atc 'SELECT count(*) FROM angkasa.ocr_intake')" = 60
+          test "$(psql -h localhost -U postgres -d angkasa_dev -Atc 'SELECT count(*) FROM angkasa.application_document')" = 0
+          test "$(psql -h localhost -U postgres -d angkasa_dev -Atc 'SELECT count(*) FROM angkasa.application_audit')" = 150
       - name: Compile development images
         run: |
           docker build -f production/Dockerfile -t angkasa-production-test .
