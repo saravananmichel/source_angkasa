@@ -4,3 +4,24 @@
 !deploy/
 !deploy/nginx.conf
 !Dockerfile
+
+# Cloud Build's legacy Docker builder uses the root ignore file, even for -f.
+# Allow only the source and migrations needed by the three DEV images.
+!production/
+!production/Dockerfile
+!production/api/
+!production/api/*.cs
+!production/api/*.csproj
+!production/ui/
+!production/ui/production.js
+!production/worker/
+!production/worker/server.py
+!production/worker/Dockerfile
+!production/db/
+!production/db/00[1-3]_*.sql
+!production/deploy/
+!production/deploy/migrate.sh
+!production/deploy/migrate.Dockerfile
+!ocr/
+!ocr/*.py
+!ocr/requirements.txt
