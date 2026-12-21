@@ -60,8 +60,19 @@ gcloud run services proxy angkasa-membership-dev --project=angkasa-518407 --regi
 ```
 Cloud Shell **Web Preview → Preview on port 8080**, then sign in with the Firebase test officer. The application uses its own `X-Angkasa-Session` header, leaving Cloud Run IAM's Authorization header separate. Create a synthetic draft, sign out and back in, verify persistence, upload the synthetic sample in OCR, review and save. Test wrong role and duplicate SKM rejection. Supporting-document submission is intentionally blocked until trusted upload, scanning and verification are ready; do not fabricate evidence.
 
+## Optional: shareable browser DEV demo
+For synthetic data only, a project administrator can opt in to regular-browser access (no Cloud Shell proxy):
+```bash
+ANGKASA_DEV_BROWSER_APPROVED=yes bash production/deploy/enable-browser-demo.sh
+```
+The script checks application token denial while behind Cloud Run IAM, opens only the membership HTTP entry point, verifies anonymous read/write denial at key API routes, checks the OCR worker remains private, and attempts to remove the public IAM binding if verification fails. The static login, public Firebase client configuration and health/readiness endpoints become reachable; applicant data and write operations require a valid Firebase session and role. Public requests may incur Cloud Run charges. Use synthetic data only and remove access when finished:
+```bash
+gcloud run services remove-iam-policy-binding angkasa-membership-dev --project=angkasa-518407 --region=asia-southeast1 --member=allUsers --role=roles/run.invoker
+```
+Deployments remain private by default; rerun the explicit opt-in after a new deployment if needed.
+
 ## Release checklist
-- Verify Cloud Run IAM denies unauthenticated requests and worker is callable only by the API (plus authorised operators).
+- Verify worker denies anonymous invocations; if using shareable DEV browser mode verify all protected application endpoints deny unauthenticated and wrong-role callers. For production review ingress, rate limits, MFA, and threat controls.
 - Review database privileges, IAM, audit, cost budget/alerts, restore, retention and runtime logs. Configure malware scanning and trusted secure document storage before any real applicant data.
 - OCR worker isolates DB credentials, but fixed-coordinate OCR must be validated for real scan quality and the worker still needs hardening.
 - Cloud Run service and worker scale to zero; SQL is billed independently. Stop the DEV instance when no testing is needed (service will not work until restarted); check billing and Storage lifecycle settings.
