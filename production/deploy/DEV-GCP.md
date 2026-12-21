@@ -17,10 +17,9 @@ If a resource already exists, the script will not silently replace its credentia
 1. Open https://console.firebase.google.com/ and add Firebase to the existing GCP project **angkasa-518407** (do not create another GCP project).
 2. Authentication → Get started → Sign-in method → enable Email/Password.
 3. Project settings → Your apps → Add Web app, name ANGKASA DEV. Firebase Hosting is not needed. Copy only the web API key, not any service account credentials.
-4. In Cloud Shell, set it for this session:
+4. In Cloud Shell, store it once in Secret Manager. The deployment pins the enabled secret version in the Cloud Run revision.
 ```bash
-read -rsp 'Firebase Web API key: ' FIREBASE_WEB_API_KEY; echo
-export FIREBASE_WEB_API_KEY
+bash production/deploy/configure-firebase-dev.sh
 ```
 5. Create distinct test identities and assign roles. Do not grant application admin to public users:
 ```bash

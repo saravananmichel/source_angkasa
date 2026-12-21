@@ -9,7 +9,12 @@ OCR=angkasa-ocr-dev
 MIGRATE=angkasa-migrate-dev
 REGISTRY="$REGION-docker.pkg.dev/$PROJECT/angkasa"
 G=(gcloud --project="$PROJECT" --quiet)
-: "${FIREBASE_WEB_API_KEY:?Set FIREBASE_WEB_API_KEY from your ANGKASA Firebase web app config}"
+FIREBASE_SECRET="$PREFIX-firebase-web-api-key"
+FIREBASE_VERSION=$("${G[@]}" secrets versions describe latest --secret="$FIREBASE_SECRET" --format='value(name)') ||
+  { echo "Run bash production/deploy/configure-firebase-dev.sh first."; exit 1; }
+FIREBASE_VERSION="${FIREBASE_VERSION##*/}"
+[[ "$FIREBASE_VERSION" =~ ^[0-9]+$ ]] || { echo "Invalid Firebase key secret version."; exit 1; }
+
 [[ "$(git branch --show-current)" == feature/production-membership-core ]] || { echo "Check out the production development branch."; exit 1; }
 [[ -z "$(git status --porcelain)" ]] || { echo "Use a clean checkout."; exit 1; }
 TAG=$(git rev-parse --short=12 HEAD)
@@ -21,7 +26,7 @@ TAG=$(git rev-parse --short=12 HEAD)
 "${G[@]}" run deploy "$OCR" --region="$REGION" --image="$REGISTRY/$OCR:$TAG" --service-account="angkasa-dev-ocr@$PROJECT.iam.gserviceaccount.com" --no-allow-unauthenticated --port=8080 --cpu=2 --memory=1Gi --concurrency=1 --min-instances=0 --max-instances=1 --timeout=310s
 "${G[@]}" run services add-iam-policy-binding "$OCR" --region="$REGION" --member="serviceAccount:angkasa-dev-api@$PROJECT.iam.gserviceaccount.com" --role=roles/run.invoker >/dev/null
 OCR_URL=$("${G[@]}" run services describe "$OCR" --region="$REGION" --format='value(status.url)')
-"${G[@]}" run deploy "$API" --region="$REGION" --image="$REGISTRY/$API:$TAG" --service-account="angkasa-dev-api@$PROJECT.iam.gserviceaccount.com" --no-allow-unauthenticated --port=8080 --cpu=1 --memory=512Mi --concurrency=4 --min-instances=0 --max-instances=2 --timeout=360s --execution-environment=gen2 --add-cloudsql-instances="$INSTANCE" --set-secrets="ConnectionStrings__Membership=$PREFIX-db-connection:latest" --set-env-vars="Firebase__ProjectId=$PROJECT,Firebase__WebApiKey=$FIREBASE_WEB_API_KEY,Ocr__Enabled=true,Ocr__WorkerUrl=$OCR_URL"
+"${G[@]}" run deploy "$API" --region="$REGION" --image="$REGISTRY/$API:$TAG" --service-account="angkasa-dev-api@$PROJECT.iam.gserviceaccount.com" --no-allow-unauthenticated --port=8080 --cpu=1 --memory=512Mi --concurrency=4 --min-instances=0 --max-instances=2 --timeout=360s --execution-environment=gen2 --add-cloudsql-instances="$INSTANCE" --set-secrets="ConnectionStrings__Membership=$PREFIX-db-connection:latest,Firebase__WebApiKey=$FIREBASE_SECRET:$FIREBASE_VERSION" --set-env-vars="Firebase__ProjectId=$PROJECT,Ocr__Enabled=true,Ocr__WorkerUrl=$OCR_URL"
 API_URL=$("${G[@]}" run services describe "$API" --region="$REGION" --format='value(status.url)')
 echo "Private DEV service: $API_URL"
 # Use current account for authenticated proxy; no public access grant.
