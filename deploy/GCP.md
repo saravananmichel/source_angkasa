@@ -46,7 +46,7 @@ Grant Cloud Run Invoker to the authorised demo presenter, scoped to this service
 
 ```sh
 URL="$(gcloud run services describe angkasa-web --region="$REGION" --project="$PROJECT_ID" --format='value(status.url)')"
-curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" "$URL/healthz"
+curl -H "Authorization: Bearer $(gcloud auth print-identity-token)" "$URL/health"
 ```
 
 For interactive browser presentation with an authenticated account, launch the Cloud Run proxy from a machine with gcloud and an Invoker grant:
@@ -55,7 +55,7 @@ For interactive browser presentation with an authenticated account, launch the C
 gcloud run services proxy angkasa-web --region="$REGION" --project="$PROJECT_ID"
 ```
 
-Open the local URL printed by the proxy. Expect `OK` on `/healthz`, then test the sample OCR → review → declaration → submit → approve → directory flow.
+Open the local URL printed by the proxy. Expect `OK` on `/health`, then test the sample OCR → review → declaration → submit → approve → directory flow.
 
 Minimum instances are zero and maximum instances are two for the prototype; builds, registry storage, traffic and runtime may still incur charges. Review GCP pricing and configure budget alerts before deploying.
 

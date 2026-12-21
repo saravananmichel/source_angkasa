@@ -5,7 +5,7 @@ container="$(docker run --rm -d "$image")"
 trap 'docker stop "$container" >/dev/null 2>&1 || true' EXIT INT TERM
 docker exec "$container" nginx -t
 i=0
-until docker exec "$container" wget -qO- http://127.0.0.1:8080/healthz | grep -q '^OK$'; do
+until docker exec "$container" wget -qO- http://127.0.0.1:8080/health | grep -q '^OK$'; do
   i=$((i+1))
   if [ "$i" -ge 15 ]; then
     docker logs "$container"
