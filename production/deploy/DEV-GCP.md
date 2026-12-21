@@ -69,7 +69,13 @@ The script checks application token denial while behind Cloud Run IAM, opens onl
 ```bash
 gcloud run services remove-iam-policy-binding angkasa-membership-dev --project=angkasa-518407 --region=asia-southeast1 --member=allUsers --role=roles/run.invoker
 ```
-Deployments remain private by default; rerun the explicit opt-in after a new deployment if needed.
+Deployments remain private by default; rerun the explicit opt-in after a new deployment if needed. To rebuild and re-enable browser access with the same verification in one command:
+```bash
+ANGKASA_DEV_BROWSER_APPROVED=yes bash production/deploy/deploy-dev.sh
+```
+
+## Language support
+The authenticated membership interface offers English, Bahasa Melayu, Tamil and Simplified Chinese on the sign-in page and in the app header. The browser remembers only the language preference. Form values and canonical lookup identifiers remain unchanged; the 137 activity and target group choices retain their original Malay labels alongside translations in other languages. User-entered values and raw OCR output are not translated. Backend error/diagnostic messages may retain English. Review translations with native speakers before production use.
 
 ## Release checklist
 - Verify worker denies anonymous invocations; if using shareable DEV browser mode verify all protected application endpoints deny unauthenticated and wrong-role callers. For production review ingress, rate limits, MFA, and threat controls.

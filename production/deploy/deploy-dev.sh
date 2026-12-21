@@ -28,7 +28,11 @@ TAG=$(git rev-parse --short=12 HEAD)
 OCR_URL=$("${G[@]}" run services describe "$OCR" --region="$REGION" --format='value(status.url)')
 "${G[@]}" run deploy "$API" --region="$REGION" --image="$REGISTRY/$API:$TAG" --service-account="angkasa-dev-api@$PROJECT.iam.gserviceaccount.com" --no-allow-unauthenticated --port=8080 --cpu=1 --memory=512Mi --concurrency=4 --min-instances=0 --max-instances=2 --timeout=360s --execution-environment=gen2 --add-cloudsql-instances="$INSTANCE" --set-secrets="ConnectionStrings__Membership=$PREFIX-db-connection:latest,Firebase__WebApiKey=$FIREBASE_SECRET:$FIREBASE_VERSION" --set-env-vars="Firebase__ProjectId=$PROJECT,Ocr__Enabled=true,Ocr__WorkerUrl=$OCR_URL"
 API_URL=$("${G[@]}" run services describe "$API" --region="$REGION" --format='value(status.url)')
-echo "Private DEV service: $API_URL"
+if [[ "${ANGKASA_DEV_BROWSER_APPROVED:-no}" == yes ]]; then
+  bash production/deploy/enable-browser-demo.sh
+else
+  echo "Private DEV service: $API_URL"
 # Use current account for authenticated proxy; no public access grant.
 echo "Grant only the approved tester roles/run.invoker on $API if needed."
 echo "Run: gcloud run services proxy $API --project=$PROJECT --region=$REGION --port=8080"
+fi
