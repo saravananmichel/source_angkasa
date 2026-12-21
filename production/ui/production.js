@@ -1,13 +1,13 @@
 // Loaded after the existing frontend, only in the production container.
 // Original demonstration files remain untouched on the deployment branch.
 (() => {
-  let token=null, actor=null, config=null, locked=true;
+  let token=null, actor=null, config=null, locked=true, intake=null, extracting=false;
   const host=document.createElement('div');
   host.id='production-auth';
   host.style.cssText='position:fixed;inset:0;background:#f2f6fa;display:grid;place-items:center;z-index:1000;padding:20px';
   const safe=s=>esc(s);
   const normalRender=render;
-  const localRecords=()=>{records=[];form=blank();editing=null;tab=0};
+  const localRecords=()=>{records=[];form=blank();editing=null;tab=0;intake=null;extracting=false};
   localRecords();
   const fail=e=>toast(e?.message||'Request failed');
   async function request(path,options={}){
@@ -61,15 +61,47 @@
   const signout=document.createElement('button');signout.className='compact';signout.textContent='Sign out';signout.onclick=()=>logout();document.querySelector('.user').appendChild(signout);
   const originalGo=go;go=p=>{
     if(locked)return;
-    if(p==='ocr'){toast('Real OCR integration is pending.');return;}
+    if(p==='ocr'&&!['officer','admin'].includes(actor?.role)){toast('Officer privileges required.');return;}
     if(p==='new'&&!editing&&!['officer','admin'].includes(actor?.role)){toast('Officer privileges required.');return;}
     originalGo(p);
   };
+  function renderIntake(){
+    main.innerHTML=title('Document AI / OCR','Extract handwriting from the aligned ANGKASA three-page PDF')+
+      '<div class="grid2"><section class="card"><h2>Source document</h2><div class="upload"><b>Upload scanned application</b><p class="sub">Three-page blue-ink ANGKASA 2023 PDF · maximum 12 MB</p><input id="prod-pdf" type="file" accept="application/pdf" '+(extracting?'disabled':'')+'><p><button id="prod-run" class="primary" '+(extracting?'disabled':'')+'>'+(extracting?'Extracting…':'Run actual OCR')+'</button></p></div><div class="notice warn">The original PDF is processed temporarily, not retained as attachment evidence. Review all fields before saving. Use only approved test data in this development environment.</div></section>'+
+      '<section class="card"><h2>Extraction review</h2>'+(intake?'<p class="sub">Review flags: '+intake.reviewFlags.length+' · evidence regions: '+Object.keys(intake.evidence||{}).length+'</p>'+
+        '<div class="notice warn">The parser uses fixed coordinates and blue ink. Missing or uncertain values require manual correction.</div>'+
+        '<div class="tablewrap"><table><thead><tr><th>Field</th><th>Suggested value</th></tr></thead><tbody>'+
+        Object.entries(intake.fields).filter(([k,v])=>!["board","documents"].includes(k)&&v!==null&&v!=="").map(([k,v])=>'<tr><td>'+safe(k)+'</td><td>'+safe(Array.isArray(v)?v.join(", "):v)+'</td></tr>').join("")+
+        '</tbody></table></div><p class="sub">'+intake.fields.board.length+' committee rows extracted.</p><details><summary>Review flags</summary><ul>'+
+        intake.reviewFlags.map(flag=>'<li>'+safe(flag)+'</li>').join("")+'</ul></details><button id="prod-review" class="primary">Review in membership form</button>':
+        '<div class="empty">'+(extracting?'OCR is processing. This can take several minutes.':'Upload a PDF to populate extraction suggestions.')+'</div>')+'</section></div>';
+    document.querySelector('#prod-run').onclick=async()=>{
+      const pdf=document.querySelector('#prod-pdf').files[0];
+      if(!pdf||pdf.type!=='application/pdf'||pdf.size>12*1024*1024){toast('Select a PDF of up to 12 MB.');return}
+      const session=token;
+      extracting=true;intake=null;renderIntake();
+      try{
+        const result=await request('/ocr/intake',{method:'POST',headers:{'Content-Type':'application/pdf'},body:pdf});
+        if(session===token){intake=result;toast('OCR extraction complete. Review the suggestions.')}
+      }catch(e){if(session===token)fail(e)}
+      finally{if(session===token){extracting=false;if(page==='ocr')renderIntake()}}
+    };
+    const review=document.querySelector('#prod-review');
+    if(review)review.onclick=()=>{
+      const confirmed=window.confirm('Review all extracted suggestions against the source PDF. Continue to the four-tab form?');
+      if(!confirmed)return;
+      form={...blank(),...structuredClone(intake.fields),ocrIntakeId:intake.intakeId};editing=null;tab=0;intake=null;go('new');
+    };
+  }
   render=()=>{
+    if(page==='ocr'&&!locked){renderIntake();return;}
     normalRender();
     if(locked)return;
     document.querySelectorAll('[data-action=sample],[data-action=ocr],[data-action=ocrReview],[data-action=extract]').forEach(el=>el.remove());
     if(page==='new'){
+      if(form.source==='OCR'&&!editing){
+        const n=document.createElement('div');n.className='notice warn';n.textContent='OCR draft: compare all four tabs and lookup selections with the original scanned form before saving.';main.prepend(n);
+      }
       document.querySelectorAll('[data-document],[data-action^="later:"]').forEach(el=>el.disabled=true);
       if(tab===3){
         const notice=document.createElement('div');notice.className='notice warn';notice.textContent='Verified document upload is not available in this build. Drafts may be saved; submission remains blocked until evidence is registered by the trusted upload service.';main.prepend(notice);
@@ -79,12 +111,16 @@
       }
     }
     if(actor&&document.querySelector('.user b'))document.querySelector('.user b').textContent='ANGKASA '+actor.role;
-    const navOCR=document.querySelector('[data-page=ocr]');if(navOCR)navOCR.disabled=true;
-    if(page==='dashboard'){const n=main.querySelector('.notice');if(n)n.textContent='Authenticated applications are persisted in PostgreSQL. OCR intake is pending integration.'}
+    const navOCR=document.querySelector('[data-page=ocr]');if(navOCR)navOCR.disabled=!['officer','admin'].includes(actor?.role);
+    if(page==='dashboard'){const n=main.querySelector('.notice');if(n)n.textContent='Authenticated applications are persisted in PostgreSQL. OCR intake uses the actual Python extractor when enabled.'}
   };
   save=async workflow=>{
     if(locked)return;
     if(!form.name.trim()||!form.reg.trim()){toast('Enter cooperative name and SKM registration number.');tab=0;render();return;}
+    if(form.source==='OCR'&&!editing){
+      if(!window.confirm('Confirm you verified and corrected the extracted data against the scanned form. Save this reviewed draft?'))return;
+      form.ocrReviewed=true;
+    }
     try{
       const response=await request('/applications'+(editing?'/'+encodeURIComponent(editing):''),{method:editing?'PUT':'POST',body:JSON.stringify({data:form,version:form.version??null,submit:workflow==='Pending approval'})});
       editing=response.id;form.version=response.version;await refresh();
@@ -97,7 +133,8 @@
     const a=b.dataset.action;
     if(!a)return;
     const [cmd,id]=a.split(':');
-    if(!['approve','reject','sample','extract','ocr','ocrReview'].includes(cmd))return;
+    if(cmd==='ocr'){e.preventDefault();e.stopImmediatePropagation();go('ocr');return;}
+    if(!['approve','reject','sample','extract','ocrReview'].includes(cmd))return;
     e.preventDefault();e.stopImmediatePropagation();
     if(!['approve','reject'].includes(cmd)){toast('Demo and simulated processing are disabled.');return}
     const rec=records.find(r=>r.id===id);if(!rec)return;

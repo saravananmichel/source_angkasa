@@ -3,7 +3,7 @@ on:
   push:
     branches: ['feature/production-membership-core']
   pull_request:
-    paths: ['production/**', '.github/workflows/production-validate.yml']
+    paths: ['production/**', 'ocr/**', '.github/workflows/production-validate.yml']
 jobs:
   build-and-migrate:
     runs-on: ubuntu-latest
@@ -27,6 +27,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: python3 -m unittest discover -s production -p test_ocr_mapping.py
       - run: dotnet build production/api/Angkasa.Api.csproj -c Release
       - run: node --check production/ui/production.js && node tests/demo-smoke.cjs
       - name: Apply migrations twice
@@ -36,6 +37,7 @@ jobs:
           for round in 1 2; do
             psql -h localhost -U postgres -d angkasa_test -v ON_ERROR_STOP=1 -f production/db/001_membership.sql
             psql -h localhost -U postgres -d angkasa_test -v ON_ERROR_STOP=1 -f production/db/002_lookup_seed.sql
+            psql -h localhost -U postgres -d angkasa_test -v ON_ERROR_STOP=1 -f production/db/003_ocr_intake.sql
           done
           psql -h localhost -U postgres -d angkasa_test -v ON_ERROR_STOP=1 -c "SELECT count(*) FROM angkasa.lookup_value;"
       - name: Compile production image

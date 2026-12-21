@@ -70,7 +70,7 @@ def main():
             if len(text.strip()) < 100:
                 pix = page.get_pixmap(dpi=300, colorspace=pymupdf.csRGB, alpha=False)
                 image = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
-                text = pytesseract.image_to_string(image, lang=lang, config="--psm 11")
+                text = pytesseract.image_to_string(image, lang=lang, config="--psm 11", timeout=30)
                 method = "OCR"
             kind, scores = classify(text)
             pages.append(dict(page=i, document_type=kind, extraction_method=method,
@@ -88,14 +88,14 @@ def main():
             import uuid
             run = out / ("angkasa_" + uuid.uuid4().hex[:12])
             subprocess.run([sys.executable, str(Path(args.parser).resolve()),
-                            str(source), "--output", str(run)], check=True)
+                            str(source), "--output", str(run)], check=True, timeout=240)
             data = json.loads((run / "ANGKASA_Structured.json").read_text(encoding="utf-8"))
             if not all(k in data for k in "ABCDEFGH"):
                 raise ValueError("V5 output does not contain all eight sections")
             result["structured_data"] = data
             result["structured_output_folder"] = str(run)
             result["status"] = "STRUCTURED_EXTRACTION_COMPLETED"
-        except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        except (OSError, ValueError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
             result["status"] = "PARSER_ERROR"
             result["review_flags"].append(str(exc))
     elif "ANGKASA" in kinds:

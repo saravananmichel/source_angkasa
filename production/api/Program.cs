@@ -45,6 +45,7 @@ api.AddEndpointFilter(async (ctx,next) =>
     ctx.HttpContext.Items["actor"] = new Actor(token.Uid,role);
     return await next(ctx);
 });
+api.MapPost("/ocr/intake", (HttpContext ctx,NpgsqlDataSource db,IConfiguration config,CancellationToken ct)=>OcrIntake.Extract(ctx,db,config,GetActor(ctx),ct));
 api.MapGet("/me", (HttpContext context) => Results.Json(GetActor(context)));
 api.MapGet("/lookups", async (NpgsqlDataSource db, CancellationToken ct) =>
 {
@@ -146,8 +147,13 @@ static async Task<IResult> Save(Guid? id,SaveRequest req,NpgsqlDataSource db,Act
     if(p["name"] is not JsonValue nv || !nv.TryGetValue<string>(out _) || p["reg"] is not JsonValue rv || !rv.TryGetValue<string>(out _))return Bad("Invalid cooperative identity.");
     var name=Value(p,"name");var reg=Value(p,"reg");
     if(name.Length is <1 or >300||reg.Length is <1 or >100)return Bad("A valid cooperative name and SKM registration number are required.");
-    if(Value(p,"source") is not ("" or "Online"))return Bad("OCR imports must use a trusted review workflow.");
-    p["source"]="Online";p["name"]=name;p["reg"]=reg;
+    var source=Value(p,"source");
+    if(source is not ("" or "Online" or "OCR"))return Bad("Invalid application source.");
+    var intakeRef=Value(p,"ocrIntakeId");
+    Guid? intakeId=Guid.TryParse(intakeRef,out var parsedIntake)?parsedIntake:null;
+    if(source=="OCR"&&intakeId is null)return Bad("OCR imports require a trusted intake reference.");
+    if(source!="OCR"&&intakeRef!="")return Bad("Invalid OCR intake reference for online entry.");
+    p["source"]=source=="OCR"?"OCR":"Online";p["name"]=name;p["reg"]=reg;
     foreach(var k in new[]{"id","workflow","version","date","updatedAt","documents","createdBy","updatedBy"})p.Remove(k);
     foreach(var k in new[]{"mm","mf","bm","bf","em","ef","basicCount","mediumCount"}){
       var s=Value(p,k);if(s!=""&&(!int.TryParse(s,out var n)||n<0))return Bad("Invalid count: "+k);
@@ -173,6 +179,18 @@ static async Task<IResult> Save(Guid? id,SaveRequest req,NpgsqlDataSource db,Act
     }
     await using var c=await db.OpenConnectionAsync(ct);
     await using var t=await c.BeginTransactionAsync(ct);
+    // Validate the intake before accepting OCR provenance; only the extracting officer can
+    // attach a fresh result. Preserve the original link on every subsequent edit.
+    if(intakeId is not null){
+      await using var check=new NpgsqlCommand("SELECT created_by,application_id FROM angkasa.ocr_intake WHERE id=@intake FOR UPDATE",c,t);
+      check.Parameters.AddWithValue("intake",intakeId.Value);
+      await using var row=await check.ExecuteReaderAsync(ct);
+      if(!await row.ReadAsync(ct))return Bad("OCR intake not found.");
+      var owner=row.GetString(0);Guid? linked=row.IsDBNull(1)?null:row.GetGuid(1);
+      if(linked is null&&(id is not null||owner!=actor.Uid||!IsTrue(p,"ocrReviewed")))return Bad("Review the extraction before creating an OCR draft.");
+      if(linked is not null&&linked!=id)return Bad("OCR intake is already attached.");
+    }
+    p.Remove("ocrReviewed");
     var lookupIds=new HashSet<long>();
     foreach(var (type,labels) in selections){
       foreach(var label in labels.Where(s=>s.Length>0).Distinct()){
@@ -194,6 +212,11 @@ static async Task<IResult> Save(Guid? id,SaveRequest req,NpgsqlDataSource db,Act
         appId=id.Value;var current=await LockApplication(c,t,appId,ct);if(current is null)return Results.NotFound();
         if(current.Workflow!="Draft"||current.Version!=req.Version)return Results.Conflict(new{error="This application is no longer an editable draft. Reload and try again."});
         if(current.CreatedBy!=actor.Uid&&actor.Role!="admin")return Results.StatusCode(403);
+        await using(var origin=new NpgsqlCommand("SELECT id FROM angkasa.ocr_intake WHERE application_id=@id",c,t)){
+          origin.Parameters.AddWithValue("id",appId);
+          var old=await origin.ExecuteScalarAsync(ct);
+          if((old is Guid oldId && oldId!=intakeId)||(old is null && intakeId is not null))return Bad("Original intake provenance cannot be changed.");
+        }
         if(req.Submit&&!await HasRequiredDocs(c,t,appId,ct))return Bad("Verified SKM certificate and entry fee evidence are required before submission.");
         previous=current.Workflow;version=current.Version+1;
         await using var q=new NpgsqlCommand("UPDATE angkasa.application SET registration_number=@reg,cooperative_name=@name,workflow=@state,payload=@payload,updated_by=@actor,updated_at=now(),version=version+1 WHERE id=@id",c,t);
@@ -203,6 +226,12 @@ static async Task<IResult> Save(Guid? id,SaveRequest req,NpgsqlDataSource db,Act
       foreach(var mid in lookupIds){
         await using var q=new NpgsqlCommand("INSERT INTO angkasa.application_lookup(application_id,lookup_id) VALUES(@id,@lookup)",c,t);
         q.Parameters.AddWithValue("id",appId);q.Parameters.AddWithValue("lookup",mid);await q.ExecuteNonQueryAsync(ct);
+      }
+      if(id is null&&intakeId is not null){
+        await using var link=new NpgsqlCommand("UPDATE angkasa.ocr_intake SET application_id=@app,reviewed_by=@uid,reviewed_at=now() WHERE id=@intake AND application_id IS NULL",c,t);
+        link.Parameters.AddWithValue("app",appId);link.Parameters.AddWithValue("uid",actor.Uid);link.Parameters.AddWithValue("intake",intakeId.Value);
+        if(await link.ExecuteNonQueryAsync(ct)!=1)return Results.Conflict(new{error="OCR intake already used."});
+        await Audit(c,t,appId,actor,"ocr_review",null,state,version,ct);
       }
       await Audit(c,t,appId,actor,req.Submit?"submit":id is null?"create_draft":"update_draft",previous,state,version,ct);
       await t.CommitAsync(ct);

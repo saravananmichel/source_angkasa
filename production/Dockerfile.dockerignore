@@ -7,3 +7,6 @@
 !production/ui/
 !production/ui/**
 !production/Dockerfile
+!ocr/
+!ocr/*.py
+!ocr/requirements.txt
